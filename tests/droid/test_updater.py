@@ -179,3 +179,32 @@ def test_latest_revision_retries_without_a_broken_token(monkeypatch: pytest.Monk
 
     monkeypatch.setattr(updater_mod, "HfApi", _DownApi)
     assert updater_mod.latest_revision("owner/space", None) == (None, "OSError: Name or service not known")
+
+
+def test_a_failed_rollback_still_leaves_the_droid_running(
+    tmp_path: Path, fast_helper: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Offline at night: both downloads fail, but the droid is started on what is on disk instead of staying off."""
+
+    def install(_space: str, revision: str, _token: str | None) -> None:
+        raise OSError("Name or service not known")
+
+    monkeypatch.setattr(helper_mod, "install_revision", install)
+    daemon = _FakeDaemon(tmp_path, set(), ["old-sha"])
+    daemon.running = False  # the overnight wake-up runs while the droid is off
+    outcomes: list[str] = []
+
+    assert helper_mod.run_update(_args(tmp_path, "0"), daemon, before_start=outcomes.append) is False  # type: ignore[arg-type]
+
+    assert daemon.running and daemon.starts == 1 and outcomes == ["rolled_back"]
+
+
+def test_before_start_reports_each_outcome(tmp_path: Path, fast_helper: list[str]) -> None:
+    """The morning greeting learns whether the new version stayed or was rolled back."""
+    outcomes: list[str] = []
+    daemon = _FakeDaemon(tmp_path, {"old-sha"}, fast_helper)
+    daemon.running = False
+
+    helper_mod.run_update(_args(tmp_path, "0"), daemon, before_start=outcomes.append)  # type: ignore[arg-type]
+
+    assert outcomes == ["updated", "rolled_back"]

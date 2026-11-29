@@ -83,7 +83,12 @@ def register_droid_routes(app: FastAPI, runtime: DroidRuntime) -> None:
     @app.get("/droid/api/wake-schedule")
     def _get_wake_schedule() -> dict[str, Any]:
         schedule = load_wake_schedule(runtime.data_dir)
-        return {"enabled": schedule.enabled, "weekdays": schedule.weekdays, "weekends": schedule.weekends}
+        return {
+            "enabled": schedule.enabled,
+            "weekdays": schedule.weekdays,
+            "weekends": schedule.weekends,
+            "update_overnight": schedule.update_overnight,
+        }
 
     @app.post("/droid/api/wake-schedule")
     def _set_wake_schedule(body: dict[str, Any]) -> dict[str, Any]:
@@ -94,6 +99,7 @@ def register_droid_routes(app: FastAPI, runtime: DroidRuntime) -> None:
                 raise HTTPException(status_code=400, detail=f"{key} must be a time like 07:30")
             setattr(schedule, key, f"{clock[0]:02d}:{clock[1]:02d}")
         schedule.enabled = body.get("enabled") is True
+        schedule.update_overnight = body.get("update_overnight", schedule.update_overnight) is True
         save_wake_schedule(runtime.data_dir, schedule)
         return {"status": f"Morning wake-up: {schedule.describe()}."}
 

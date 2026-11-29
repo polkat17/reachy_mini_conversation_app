@@ -40,9 +40,14 @@ class Daemon:
         self._client = httpx.Client(base_url=base_url, timeout=30.0)
 
     def app_running(self, app: str) -> bool:
-        """Return whether ``app`` is the running app."""
-        status = self._client.get("/api/apps/current-app-status").json()
-        return isinstance(status, dict) and status.get("info", {}).get("name") == app
+        """Return whether ``app`` is the running app (the daemon keeps reporting an app that has finished)."""
+        response = self._client.get("/api/apps/current-app-status")
+        status = response.json() if response.content.strip() else None
+        return (
+            isinstance(status, dict)
+            and status.get("info", {}).get("name") == app
+            and status.get("state", "running") in ("starting", "running", "stopping")
+        )
 
     def stop(self) -> None:
         """Stop the current app."""
@@ -87,13 +92,18 @@ def notify(server: str, topic: str, message: str) -> None:
         logger.warning("Notification failed: %s", e)
 
 
-def run_update(args: argparse.Namespace, daemon: Daemon) -> bool:
-    """Install ``args.revision``; returns True on success, False after rolling back."""
+def run_update(args: argparse.Namespace, daemon: Daemon, before_start: Callable[[str], None] | None = None) -> bool:
+    """Install ``args.revision``; returns True on success, False after rolling back.
+
+    ``before_start`` is told "updated" or "rolled_back" just before the app is started with that outcome.
+    """
     data_dir = Path(args.data_dir)
     state = load_update_state(data_dir)
     token = args.hf_token or None
 
-    def restart_and_check() -> bool:
+    def restart_and_check(outcome: str) -> bool:
+        if before_start is not None:
+            before_start(outcome)
         if args.boot_dormant == "1":  # nightly updates return to sleep; an update the owner asked for stays awake
             (data_dir / BOOT_DORMANT_FILENAME).touch()
         # Remove the old beacon so any beacon that appears comes from the version just started.
@@ -101,15 +111,16 @@ def run_update(args: argparse.Namespace, daemon: Daemon) -> bool:
         daemon.start(args.app)
         return wait_until(lambda: health_beacon_time(data_dir) > 0, _HEALTH_TIMEOUT_S)
 
-    daemon.stop()
+    if daemon.app_running(args.app):
+        daemon.stop()
     if not wait_until(lambda: not daemon.app_running(args.app), _STOP_TIMEOUT_S):
         logger.error("The app did not stop; aborting the update")
         return False
 
     try:
         install_revision(args.space, args.revision, token)
-        healthy = restart_and_check()
-    except (subprocess.CalledProcessError, httpx.HTTPError, OSError) as e:
+        healthy = restart_and_check("updated")
+    except Exception as e:  # a failed download or install must still end in a rollback, never a dead droid
         logger.error("Update to %s failed: %s", args.revision, e)
         healthy = False
 
@@ -130,9 +141,17 @@ def run_update(args: argparse.Namespace, daemon: Daemon) -> bool:
                 daemon.stop()
                 wait_until(lambda: not daemon.app_running(args.app), _STOP_TIMEOUT_S)
             install_revision(args.space, args.previous, token)
-            restart_and_check()
-        except (subprocess.CalledProcessError, httpx.HTTPError, OSError) as e:
+            restart_and_check("rolled_back")
+        except Exception as e:
             logger.error("Rollback failed: %s", e)
+    # Whatever happened, leave the droid running: the version on disk is the best there is.
+    try:
+        if not daemon.app_running(args.app):
+            if before_start is not None:
+                before_start("rolled_back")
+            daemon.start(args.app)
+    except httpx.HTTPError as e:
+        logger.error("Could not start the app after the rollback: %s", e)
     notify(
         args.ntfy_server, args.ntfy_topic, f"Upgrade {args.revision[:8]} failed its health check and was rolled back."
     )

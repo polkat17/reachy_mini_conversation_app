@@ -237,7 +237,7 @@ def test_stopping_arms_the_morning_wake_up(tmp_path, monkeypatch: pytest.MonkeyP
 
     runtime.stop()
 
-    launch.assert_called_once_with("k3_droid", "http://localhost:8000", runtime.data_dir)
+    launch.assert_called_once_with("k3_droid", "http://localhost:8000", runtime.data_dir, "Polkat/k3-droid")
 
 
 def test_wake_schedule_can_be_set_from_the_control_page(tmp_path) -> None:  # noqa: ANN001
@@ -250,7 +250,12 @@ def test_wake_schedule_can_be_set_from_the_control_page(tmp_path) -> None:  # no
     saved = client.post("/droid/api/wake-schedule", json={"enabled": True, "weekdays": "06:45", "weekends": "10:00"})
 
     assert saved.status_code == 200
-    assert client.get("/droid/api/wake-schedule").json() == {"enabled": True, "weekdays": "06:45", "weekends": "10:00"}
+    assert client.get("/droid/api/wake-schedule").json() == {
+        "enabled": True,
+        "weekdays": "06:45",
+        "weekends": "10:00",
+        "update_overnight": True,
+    }
     assert client.get("/droid/api/status").json()["wake"].startswith("weekdays 06:45, weekends 10:00")
     bad = client.post("/droid/api/wake-schedule", json={"enabled": True, "weekdays": "late", "weekends": "10:00"})
     assert bad.status_code == 400

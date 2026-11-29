@@ -80,7 +80,7 @@ def test_wake_app_starts_the_droid_when_nothing_runs(tmp_path: Path, app_state: 
     assert wake_app(client, "k3_droid", tmp_path)
 
     assert "POST /api/apps/start-app/k3_droid/no-evict" in calls
-    assert take_morning_flag(tmp_path) and not take_morning_flag(tmp_path)
+    assert take_morning_flag(tmp_path) == "" and take_morning_flag(tmp_path) is None
 
 
 def test_wake_app_leaves_a_running_app_alone(tmp_path: Path) -> None:
@@ -90,7 +90,7 @@ def test_wake_app_leaves_a_running_app_alone(tmp_path: Path) -> None:
     assert not wake_app(client, "k3_droid", tmp_path)
 
     assert calls == ["GET /api/apps/current-app-status"]
-    assert not take_morning_flag(tmp_path)
+    assert take_morning_flag(tmp_path) is None
 
 
 def test_morning_greeting_is_used_once(tmp_path: Path) -> None:
@@ -99,8 +99,21 @@ def test_morning_greeting_is_used_once(tmp_path: Path) -> None:
     data_dir.mkdir()
     (data_dir / wake_mod.MORNING_FLAG_FILENAME).touch()
 
-    assert "Morning wake-up" in build_droid_greeting(tmp_path)
+    morning = build_droid_greeting(tmp_path)
+    assert "Morning wake-up" in morning and "update" not in morning
     assert "You just powered up" in build_droid_greeting(tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("outcome", "phrase"), [("updated", "installed a software update"), ("rolled_back", "failed")]
+)
+def test_morning_greeting_reports_the_overnight_update(tmp_path: Path, outcome: str, phrase: str) -> None:
+    """The droid tells its owner whether last night's update went in or was rolled back."""
+    data_dir = tmp_path / "droid"
+    data_dir.mkdir()
+    wake_mod.set_morning_flag(data_dir, outcome)
+
+    assert phrase in build_droid_greeting(tmp_path)
 
 
 @pytest.mark.asyncio
@@ -113,3 +126,32 @@ async def test_wake_schedule_tool_reads_and_changes_times(tmp_path: Path) -> Non
     assert (await tool(deps, weekdays="6:45"))["schedule"].startswith("weekdays 06:45")
     assert "error" in await tool(deps, weekends="noon")
     assert (await tool(deps, enabled=False))["schedule"] == "off"
+
+
+def test_update_overnight_installs_a_newer_version(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A newer Space revision is installed with the current one kept for rollback."""
+    monkeypatch.setattr(wake_mod, "latest_revision", lambda *_args: ("new-sha", ""))
+    monkeypatch.setattr(wake_mod, "installed_revision", lambda *_args: "old-sha")
+    run_update = MagicMock(return_value=True)
+    monkeypatch.setattr(wake_mod, "run_update", run_update)
+
+    assert wake_mod.update_overnight("k3_droid", "http://daemon", tmp_path, "owner/space")
+
+    args = run_update.call_args.args[0]
+    assert (args.revision, args.previous, args.app, args.boot_dormant) == ("new-sha", "old-sha", "k3_droid", "0")
+    run_update.call_args.kwargs["before_start"]("updated")
+    assert take_morning_flag(tmp_path) == "updated"
+
+
+@pytest.mark.parametrize(("latest", "installed"), [(("sha-1", ""), "sha-1"), ((None, "OSError: offline"), "sha-1")])
+def test_update_overnight_skips_when_current_or_offline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, latest: tuple[str | None, str], installed: str
+) -> None:
+    """Nothing is installed when the droid is up to date or the Space cannot be reached; the plain wake-up runs."""
+    monkeypatch.setattr(wake_mod, "latest_revision", lambda *_args: latest)
+    monkeypatch.setattr(wake_mod, "installed_revision", lambda *_args: installed)
+    run_update = MagicMock()
+    monkeypatch.setattr(wake_mod, "run_update", run_update)
+
+    assert not wake_mod.update_overnight("k3_droid", "http://daemon", tmp_path, "owner/space")
+    run_update.assert_not_called()

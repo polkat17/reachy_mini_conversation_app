@@ -62,6 +62,7 @@
       morning. Nothing happens if another app is running.</p>
     <form id="wake-form">
       <label><input type="checkbox" id="wake-enabled"> Wake up by itself</label>
+      <label><input type="checkbox" id="wake-update"> Install updates before waking (with self-check and rollback)</label>
       <label>Weekdays <input type="time" id="wake-weekdays" required></label>
       <label>Weekends <input type="time" id="wake-weekends" required></label>
       <button type="submit">Save</button>
@@ -161,6 +162,7 @@
       document.getElementById("wake-enabled").checked = schedule.enabled;
       document.getElementById("wake-weekdays").value = schedule.weekdays;
       document.getElementById("wake-weekends").value = schedule.weekends;
+      document.getElementById("wake-update").checked = schedule.update_overnight;
     } catch (error) {
       show(`Cannot load the wake-up schedule: ${error.message}`);
     }
@@ -176,6 +178,7 @@
           enabled: document.getElementById("wake-enabled").checked,
           weekdays: document.getElementById("wake-weekdays").value,
           weekends: document.getElementById("wake-weekends").value,
+          update_overnight: document.getElementById("wake-update").checked,
         }),
       });
       const payload = await response.json().catch(() => ({}));

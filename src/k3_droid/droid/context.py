@@ -54,11 +54,19 @@ def build_droid_context(instance_path: str | Path | None) -> str:
 def build_droid_greeting(instance_path: str | Path | None) -> str:
     """Return the prompt that opens each droid session."""
     identity = load_identity(instance_path)
-    if take_morning_flag(droid_data_dir(instance_path)):
+    update_outcome = take_morning_flag(droid_data_dir(instance_path))
+    if update_outcome is not None:
+        update_note = {
+            "updated": " Also say in one short sentence that you installed a software update overnight.",
+            "rolled_back": (
+                " Also say in one short sentence that last night's software update failed its self-check, so you "
+                "went back to your previous version."
+            ),
+        }.get(update_outcome, "")
         return (
             f"[SYSTEM EVENT] Morning wake-up: you started by yourself at the scheduled time. Wish {identity.owner_name} "
             "a good morning in one short, in-character line. On a weekday, then call day_review and mention only the "
-            "first one or two priorities; if there is no review, just say what day it is."
+            f"first one or two priorities; if there is no review, just say what day it is.{update_note}"
         )
     return (
         f"[SYSTEM EVENT] You just powered up. Greet {identity.owner_name} in one short, "

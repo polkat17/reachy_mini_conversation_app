@@ -429,6 +429,10 @@ never polls the camera, microphone or motors in the background.
   again at the wake time (weekdays and weekends set separately, UK time by default; default 07:30 and 09:30) unless
   another app is running. The droid opens with good morning and, on weekdays, the top of the day review. Set the
   times on the control page or by voice (`wake_schedule`); they are stored in `<instance>/droid/wake.json`.
+- **Overnight updates**: at the wake time, before starting the droid, the same process checks the update Space. A
+  newer version is installed first and must report a healthy boot within five minutes, or the previous version is
+  reinstalled; the droid is always left running, and its good-morning line says how the update went. Switch it off
+  on the control page. The Space is public, so updates work without a token.
 - **Updates**: the control page's "Check for update now" installs the latest revision of the Space through a
   detached helper that stops the app, installs, restarts it and waits for the new version's health beacon; if
   none arrives within five minutes it reinstalls the previous revision.

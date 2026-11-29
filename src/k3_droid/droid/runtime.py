@@ -104,7 +104,9 @@ class DroidRuntime:
             return  # not started by the daemon (development run), so the daemon could not start it either
         try:
             client = self.deps.reachy_mini.client
-            launch_wake_scheduler(app_name, f"http://{client.host}:{client.port}", self.data_dir)
+            launch_wake_scheduler(
+                app_name, f"http://{client.host}:{client.port}", self.data_dir, self.settings.update_space
+            )
         except Exception as e:
             logger.warning("Could not arm the morning wake-up: %s", e)
 

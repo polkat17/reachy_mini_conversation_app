@@ -4,6 +4,10 @@ While the app runs, nothing here does any work. When the app stops (the owner sa
 the dashboard), it launches this module as a small detached process, the same way updates run. The process sleeps
 until the next wake time, then asks the daemon to start the droid unless another app is already running. Starting
 the app wakes the robot from its sleep pose, and a flag file makes the droid open with a good-morning greeting.
+
+Before starting, it checks the update Space: a newer version is installed while the droid is still off, then must
+report a healthy boot within five minutes or the previous version is reinstalled (``update_helper``). The flag tells
+the morning greeting how that went.
 """
 
 import os
@@ -20,6 +24,9 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from dataclasses import asdict, dataclass
 
 import httpx
+
+from k3_droid.droid.updater import latest_revision, load_update_state, installed_revision
+from k3_droid.droid.update_helper import Daemon, run_update
 
 
 logger = logging.getLogger(__name__)
@@ -39,6 +46,7 @@ class WakeSchedule:
     weekdays: str = "07:30"
     weekends: str = "09:30"
     timezone: str = "Europe/London"
+    update_overnight: bool = True
 
     def describe(self) -> str:
         """Return a one-line summary for the control page and the tool."""
@@ -65,8 +73,9 @@ def load_wake_schedule(data_dir: Path) -> WakeSchedule:
         return schedule
     if not isinstance(raw, dict):
         return schedule
-    if isinstance(raw.get("enabled"), bool):
-        schedule.enabled = raw["enabled"]
+    for key in ("enabled", "update_overnight"):
+        if isinstance(raw.get(key), bool):
+            setattr(schedule, key, raw[key])
     for key in ("weekdays", "weekends"):
         clock = parse_clock(raw.get(key, ""))
         if clock is not None:
@@ -106,13 +115,20 @@ def next_wake(schedule: WakeSchedule, now: datetime) -> datetime | None:
     return None
 
 
-def take_morning_flag(data_dir: Path) -> bool:
-    """Return whether this start is a scheduled morning wake-up, clearing the flag."""
+def set_morning_flag(data_dir: Path, update_outcome: str = "") -> None:
+    """Mark the next start as a morning wake-up; ``update_outcome`` is "", "updated" or "rolled_back"."""
+    (data_dir / MORNING_FLAG_FILENAME).write_text(update_outcome, encoding="utf-8")
+
+
+def take_morning_flag(data_dir: Path) -> str | None:
+    """Return how the overnight update went if this start is a morning wake-up (else None), clearing the flag."""
     flag = data_dir / MORNING_FLAG_FILENAME
-    if not flag.exists():
-        return False
+    try:
+        outcome = flag.read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
     flag.unlink(missing_ok=True)
-    return True
+    return outcome
 
 
 def stop_wake_scheduler(data_dir: Path) -> None:
@@ -132,10 +148,12 @@ def stop_wake_scheduler(data_dir: Path) -> None:
     pid_file.unlink(missing_ok=True)
 
 
-def launch_wake_scheduler(app: str, daemon_url: str, data_dir: Path) -> None:
+def launch_wake_scheduler(app: str, daemon_url: str, data_dir: Path, space: str = "") -> None:
     """Start the wake-up process detached from this one, so it outlives the app."""
     stop_wake_scheduler(data_dir)
     command = [sys.executable, "-m", _MODULE, "--app", app, "--daemon-url", daemon_url, "--data-dir", str(data_dir)]
+    if space:
+        command += ["--space", space]
     logger.info("Launching the morning wake-up process: %s", " ".join(command))
     subprocess.Popen(command, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
@@ -152,7 +170,7 @@ def wake_app(client: httpx.Client, app: str, data_dir: Path) -> bool:
     if _another_app_is_running(client):
         logger.info("An app is already running; nothing to wake")
         return False
-    (data_dir / MORNING_FLAG_FILENAME).touch()
+    set_morning_flag(data_dir)
     response = client.post(f"/api/apps/start-app/{app}/no-evict")
     if response.status_code in (404, 405):  # an older daemon without the no-evict route
         response = client.post(f"/api/apps/start-app/{app}")
@@ -161,7 +179,36 @@ def wake_app(client: httpx.Client, app: str, data_dir: Path) -> bool:
     return True
 
 
-def run(app: str, daemon_url: str, data_dir: Path) -> None:
+def update_overnight(app: str, daemon_url: str, data_dir: Path, space: str) -> bool:
+    """Install the Space's newer version, if any, and start the droid on it; returns whether the droid was started.
+
+    The new version must report a healthy boot or the previous one is put back, and the droid is always left running.
+    """
+    latest, error = latest_revision(space, None)
+    if latest is None:
+        logger.warning("Could not check %s for an update: %s", space, error)
+        return False
+    installed = installed_revision(app, space) or load_update_state(data_dir).installed_revision
+    if installed and latest == installed:
+        logger.info("Already on the latest version %s", latest[:8])
+        return False
+    logger.info("Updating %s from %s to %s before the morning wake-up", app, installed[:8] or "unknown", latest[:8])
+    args = argparse.Namespace(
+        space=space,
+        revision=latest,
+        previous=installed,
+        app=app,
+        data_dir=str(data_dir),
+        hf_token="",
+        ntfy_server="",
+        ntfy_topic="",
+        boot_dormant="0",
+    )
+    run_update(args, Daemon(daemon_url), before_start=lambda outcome: set_morning_flag(data_dir, outcome))
+    return True
+
+
+def run(app: str, daemon_url: str, data_dir: Path, space: str = "") -> None:
     """Sleep until the next wake time, then start the droid (retrying for a few minutes if the daemon is busy)."""
     schedule = load_wake_schedule(data_dir)
     zone = schedule_zone(schedule)
@@ -176,6 +223,11 @@ def run(app: str, daemon_url: str, data_dir: Path) -> None:
     client = httpx.Client(base_url=daemon_url, timeout=30.0)
     for _attempt in range(10):
         try:
+            if _another_app_is_running(client):
+                logger.info("An app is already running; nothing to wake")
+                return
+            if space and schedule.update_overnight and update_overnight(app, daemon_url, data_dir, space):
+                return
             wake_app(client, app, data_dir)
             return
         except httpx.HTTPError as e:
@@ -188,6 +240,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("app", "daemon-url", "data-dir"):
         parser.add_argument(f"--{name}", required=True)
+    parser.add_argument("--space", default="")
     args = parser.parse_args()
     data_dir = Path(args.data_dir)
     data_dir.mkdir(parents=True, exist_ok=True)
@@ -196,7 +249,7 @@ def main() -> None:
     )
     (data_dir / PID_FILENAME).write_text(str(os.getpid()), encoding="utf-8")
     try:
-        run(args.app, args.daemon_url, data_dir)
+        run(args.app, args.daemon_url, data_dir, args.space)
     finally:
         pid_file = data_dir / PID_FILENAME
         try:
