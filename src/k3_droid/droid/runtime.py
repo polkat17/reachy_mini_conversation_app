@@ -239,9 +239,9 @@ class DroidRuntime:
         app_name = self.app_name or current_app_name(self.deps.reachy_mini)
         if not space or app_name is None:
             return "Updates are not set up (DROID_UPDATE_SPACE, and the app must be started by the robot)."
-        latest = latest_revision(space, config.HF_TOKEN)
+        latest, error = latest_revision(space, config.HF_TOKEN)
         if latest is None:
-            return "Could not reach the update Space."
+            return f"Could not reach the update Space ({error})."
         state = load_update_state(self.data_dir)
         # Trust pip's record of the installed snapshot: the saved state goes stale after a daemon (re)install.
         installed = installed_revision(app_name, space) or state.installed_revision

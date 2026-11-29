@@ -55,7 +55,11 @@ class Daemon:
 
 def install_revision(space: str, revision: str, token: str | None) -> None:
     """Install a Space revision into this Python environment (the app's own venv)."""
-    source = snapshot_download(space, repo_type="space", revision=revision, token=token)
+    try:
+        source = snapshot_download(space, repo_type="space", revision=revision, token=token or None)
+    except Exception as e:  # a broken or too narrow token: a public Space downloads without one
+        logger.warning("Download with the token failed (%s); retrying anonymously", e)
+        source = snapshot_download(space, repo_type="space", revision=revision, token=False)
     uv = shutil.which("uv")
     pip = [uv, "pip", "install", "--python", sys.executable] if uv else [sys.executable, "-m", "pip", "install"]
     # Same version number on every commit, so force the package itself; then add any new dependencies.

@@ -84,13 +84,19 @@ def take_boot_dormant_flag(data_dir: Path) -> bool:
     return True
 
 
-def latest_revision(space: str, token: str | None) -> str | None:
-    """Return the Space's current commit sha, or None when it cannot be read."""
-    try:
-        return HfApi(token=token).space_info(space).sha
-    except (HfHubHTTPError, OSError) as e:
-        logger.warning("Could not check %s for updates: %s", space, e)
-        return None
+def latest_revision(space: str, token: str | None) -> tuple[str | None, str]:
+    """Return the Space's current commit sha (or None) and, when it cannot be read, why.
+
+    A public Space needs no token, so a broken or too narrow token is retried anonymously.
+    """
+    error = ""
+    for attempt_token in (token or None, False):
+        try:
+            return HfApi(token=attempt_token).space_info(space).sha, ""
+        except (HfHubHTTPError, OSError, ValueError) as e:
+            error = f"{type(e).__name__}: {e}"
+            logger.warning("Could not check %s for updates (token=%s): %s", space, attempt_token is not False, e)
+    return None, error.splitlines()[0][:200]
 
 
 def installed_revision(app_name: str, space: str) -> str | None:

@@ -153,3 +153,29 @@ def test_installed_revision_reads_pips_record_for_the_right_space(monkeypatch: p
 
     monkeypatch.setattr(app_update_checker, "get_hf_install_info", lambda app_name: None)
     assert installed_revision("k3_droid", "Polkat/k3-droid") is None
+
+
+def test_latest_revision_retries_without_a_broken_token(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The Space is public: a rejected token falls back to an anonymous read, and a total failure says why."""
+    seen: list[object] = []
+
+    class _Api:
+        def __init__(self, token: object = None) -> None:
+            self.token = token
+
+        def space_info(self, space: str) -> object:
+            seen.append(self.token)
+            if self.token is not False:
+                raise OSError("401 Unauthorized")
+            return type("Info", (), {"sha": "sha-9"})()
+
+    monkeypatch.setattr(updater_mod, "HfApi", _Api)
+    assert updater_mod.latest_revision("owner/space", "bad-token") == ("sha-9", "")
+    assert seen == ["bad-token", False]
+
+    class _DownApi(_Api):
+        def space_info(self, space: str) -> object:
+            raise OSError("Name or service not known")
+
+    monkeypatch.setattr(updater_mod, "HfApi", _DownApi)
+    assert updater_mod.latest_revision("owner/space", None) == (None, "OSError: Name or service not known")

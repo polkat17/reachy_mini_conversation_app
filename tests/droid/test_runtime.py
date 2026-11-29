@@ -114,7 +114,7 @@ def test_update_check_launches_helper_for_new_revision(tmp_path, monkeypatch: py
     """A newer Space revision starts the detached helper with the previous revision for rollback."""
     runtime = _update_runtime(tmp_path)
     save_update_state(runtime.data_dir, UpdateState(installed_revision="old-sha"))
-    monkeypatch.setattr(runtime_mod, "latest_revision", lambda *_args: "new-sha")
+    monkeypatch.setattr(runtime_mod, "latest_revision", lambda *_args: ("new-sha", ""))
     monkeypatch.setattr(runtime_mod, "installed_revision", lambda *_args: None)
     launch = MagicMock()
     monkeypatch.setattr(runtime_mod, "launch_update_helper", launch)
@@ -132,7 +132,7 @@ def test_update_check_reports_up_to_date_from_the_installed_snapshot(
 ) -> None:
     """When pip's record matches the Space, nothing is installed."""
     runtime = _update_runtime(tmp_path)
-    monkeypatch.setattr(runtime_mod, "latest_revision", lambda *_args: "sha-2")
+    monkeypatch.setattr(runtime_mod, "latest_revision", lambda *_args: ("sha-2", ""))
     monkeypatch.setattr(runtime_mod, "installed_revision", lambda *_args: "sha-2")
     launch = MagicMock()
     monkeypatch.setattr(runtime_mod, "launch_update_helper", launch)
