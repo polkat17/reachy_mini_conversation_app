@@ -7,6 +7,7 @@ from datetime import datetime
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 
+from k3_droid.droid.wake import parse_clock, load_wake_schedule, save_wake_schedule
 from k3_droid.droid.runtime import DroidRuntime
 from k3_droid.droid.updater import load_update_state
 from k3_droid.tools.turn_body import turn_base
@@ -24,6 +25,7 @@ def droid_status(runtime: DroidRuntime) -> dict[str, Any]:
         "memory": "on" if runtime.identity.memory_consent else "off",
         "movement": "running" if runtime.deps.movement_manager.is_running() else "stopped",
         "day_review": runtime.day_review_note,
+        "wake": load_wake_schedule(runtime.data_dir).describe(),
         "update": (state.installed_revision[:8] or "unknown")
         + (f" ({state.last_result})" if state.last_result else ""),
     }
@@ -77,6 +79,23 @@ def register_droid_routes(app: FastAPI, runtime: DroidRuntime) -> None:
         if not runtime.memory.delete_episodes([episode_id]):
             raise HTTPException(status_code=404, detail="No such session")
         return {"status": "Session deleted."}
+
+    @app.get("/droid/api/wake-schedule")
+    def _get_wake_schedule() -> dict[str, Any]:
+        schedule = load_wake_schedule(runtime.data_dir)
+        return {"enabled": schedule.enabled, "weekdays": schedule.weekdays, "weekends": schedule.weekends}
+
+    @app.post("/droid/api/wake-schedule")
+    def _set_wake_schedule(body: dict[str, Any]) -> dict[str, Any]:
+        schedule = load_wake_schedule(runtime.data_dir)
+        for key in ("weekdays", "weekends"):
+            clock = parse_clock(str(body.get(key, "")))
+            if clock is None:
+                raise HTTPException(status_code=400, detail=f"{key} must be a time like 07:30")
+            setattr(schedule, key, f"{clock[0]:02d}:{clock[1]:02d}")
+        schedule.enabled = body.get("enabled") is True
+        save_wake_schedule(runtime.data_dir, schedule)
+        return {"status": f"Morning wake-up: {schedule.describe()}."}
 
     @app.post("/droid/api/restore-motors")
     def _restore_motors() -> dict[str, Any]:

@@ -20,10 +20,10 @@
   button.secondary { background: transparent; color: var(--text); border: 1px solid var(--muted); }
   button.danger { background: var(--warn); color: #fff; }
   input, textarea { width: 100%; background: var(--bg); color: var(--text); border: 1px solid #2c343d; border-radius: 6px; padding: 8px; font: inherit; }
+  #wake-form label { display: block; margin: 6px 0; }
+  #wake-form input[type="checkbox"] { width: auto; margin-right: 6px; }
   ul { padding-left: 18px; margin: 6px 0; }
   li { margin: 3px 0; }
-  .state-awake { color: var(--ok); }
-  .state-dormant { color: var(--muted); }
   #message { min-height: 1.5em; color: var(--accent); }
 </style>
 </head>
@@ -57,6 +57,18 @@
   </section>
 
   <section>
+    <h2>Morning wake-up</h2>
+    <p>After the droid is switched off for the night, it starts by itself at these times (UK time) and says good
+      morning. Nothing happens if another app is running.</p>
+    <form id="wake-form">
+      <label><input type="checkbox" id="wake-enabled"> Wake up by itself</label>
+      <label>Weekdays <input type="time" id="wake-weekdays" required></label>
+      <label>Weekends <input type="time" id="wake-weekends" required></label>
+      <button type="submit">Save</button>
+    </form>
+  </section>
+
+  <section>
     <h2>Software</h2>
     <p>Installs the latest version from the Hugging Face Space. The new version must report healthy within five
       minutes, or the previous one is reinstalled.</p>
@@ -68,7 +80,7 @@
   const message = document.getElementById("message");
   const labels = {
     droid_name: "Designation", owner_name: "Owner", memory: "Memory", movement: "Movement",
-    day_review: "Day review", update: "Software",
+    day_review: "Day review", wake: "Morning wake-up", update: "Software",
   };
 
   function show(text) { message.textContent = text; }
@@ -143,8 +155,41 @@
     }
   });
 
+  async function loadWakeSchedule() {
+    try {
+      const schedule = await (await fetch("/droid/api/wake-schedule")).json();
+      document.getElementById("wake-enabled").checked = schedule.enabled;
+      document.getElementById("wake-weekdays").value = schedule.weekdays;
+      document.getElementById("wake-weekends").value = schedule.weekends;
+    } catch (error) {
+      show(`Cannot load the wake-up schedule: ${error.message}`);
+    }
+  }
+
+  document.getElementById("wake-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    try {
+      const response = await fetch("/droid/api/wake-schedule", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          enabled: document.getElementById("wake-enabled").checked,
+          weekdays: document.getElementById("wake-weekdays").value,
+          weekends: document.getElementById("wake-weekends").value,
+        }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.detail || response.statusText);
+      show(payload.status);
+      refresh();
+    } catch (error) {
+      show(error.message);
+    }
+  });
+
   refresh();
   refreshMemories();
+  loadWakeSchedule();
   setInterval(refresh, 10000);
 </script>
 </body>

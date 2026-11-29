@@ -16,6 +16,7 @@ from datetime import datetime
 
 from k3_droid.config import config
 from k3_droid.daemon_api import DaemonApiError, daemon_request
+from k3_droid.droid.wake import load_wake_schedule, stop_wake_scheduler, launch_wake_scheduler
 from k3_droid.app_lifecycle import power_up_quietly
 from k3_droid.droid.context import open_memory
 from k3_droid.droid.journal import CHECKPOINT_TURNS, SessionJournal, summarize_session
@@ -82,15 +83,30 @@ class DroidRuntime:
         # An update restarted this app and waits for this beacon; without it, it rolls the update back.
         write_health_beacon(self.data_dir)
         take_boot_dormant_flag(self.data_dir)  # left by older versions; the droid no longer sleeps on its own
+        stop_wake_scheduler(self.data_dir)  # the droid is up, so a waiting morning wake-up has nothing to do
         if self.settings.autostart:
             threading.Thread(target=self._register_app, daemon=True, name="droid-autostart").start()
         threading.Thread(target=self._summarise_when_quiet, daemon=True, name="droid-summaries").start()
 
     def stop(self) -> None:
-        """Save what was said in the current conversation, then close the memory."""
+        """Save what was said in the current conversation, close the memory and arm the morning wake-up."""
         self._stop.set()
         self.save_session("app stopping")
         self.memory.close()
+        self._arm_morning_wake()
+
+    def _arm_morning_wake(self) -> None:
+        """Leave a small process behind that starts the droid again at the next wake time."""
+        if not load_wake_schedule(self.data_dir).enabled:
+            return
+        app_name = self.app_name or current_app_name(self.deps.reachy_mini)
+        if app_name is None:
+            return  # not started by the daemon (development run), so the daemon could not start it either
+        try:
+            client = self.deps.reachy_mini.client
+            launch_wake_scheduler(app_name, f"http://{client.host}:{client.port}", self.data_dir)
+        except Exception as e:
+            logger.warning("Could not arm the morning wake-up: %s", e)
 
     def _register_app(self) -> None:
         self.app_name = current_app_name(self.deps.reachy_mini)

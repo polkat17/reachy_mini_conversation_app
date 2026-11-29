@@ -225,3 +225,32 @@ def test_reply_plays_a_fitting_emotion_and_a_request_wins(tmp_path, monkeypatch:
     listener(ConversationEvent("assistant_transcript", "Поздравляю!"))  # too soon after the last emotion
 
     assert played == ["sad"]
+
+
+def test_stopping_arms_the_morning_wake_up(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: ANN001
+    """When the app stops, a detached process is left to start it again at the next wake time."""
+    runtime = _runtime(tmp_path)
+    runtime.app_name = "k3_droid"
+    runtime.deps.reachy_mini.client.host, runtime.deps.reachy_mini.client.port = "localhost", 8000
+    launch = MagicMock()
+    monkeypatch.setattr(runtime_mod, "launch_wake_scheduler", launch)
+
+    runtime.stop()
+
+    launch.assert_called_once_with("k3_droid", "http://localhost:8000", runtime.data_dir)
+
+
+def test_wake_schedule_can_be_set_from_the_control_page(tmp_path) -> None:  # noqa: ANN001
+    """The page saves the weekday and weekend times and shows them in Status."""
+    runtime = _runtime(tmp_path)
+    app = FastAPI()
+    register_droid_routes(app, runtime)
+    client = TestClient(app)
+
+    saved = client.post("/droid/api/wake-schedule", json={"enabled": True, "weekdays": "06:45", "weekends": "10:00"})
+
+    assert saved.status_code == 200
+    assert client.get("/droid/api/wake-schedule").json() == {"enabled": True, "weekdays": "06:45", "weekends": "10:00"}
+    assert client.get("/droid/api/status").json()["wake"].startswith("weekdays 06:45, weekends 10:00")
+    bad = client.post("/droid/api/wake-schedule", json={"enabled": True, "weekdays": "late", "weekends": "10:00"})
+    assert bad.status_code == 400

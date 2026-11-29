@@ -197,6 +197,7 @@ Every bundled profile enables `head_tracking` by default; users can still disabl
 | `memorize` / `recall` / `list_memories` | Save a durable fact; search facts and past sessions by meaning; list facts. | `droid` profile only. SQLite in `<instance>/droid/memory.db`; MiniLM embeddings on ONNX Runtime (downloaded from Hugging Face on first use). |
 | `forget_memory` | Find memories, read them back, and delete only the confirmed ones. | `droid` profile only. |
 | `day_review` | Read today's prioritised review of the owner's meetings and email, prepared each weekday morning by a Claude routine. | `droid` profile only. Reads `DROID_DAY_REVIEW_DATASET` (default `Polkat/k3-droid-briefing`). Its status shows on the `/droid` control page. |
+| `wake_schedule` | Read or change the droid's morning wake-up times (weekdays and weekends). | `droid` profile only. |
 | `camera` | Capture the latest camera frame and analyze it with the selected realtime backend. | Core install only. Requires the camera (disable with `--no-camera`). |
 | `idle_do_nothing` | Explicitly remain idle during an idle turn. Not intended for normal conversation turns. | Core install only. |
 | `move_head` | Queue a head pose change (left/right/up/down/front). | Core install only. |
@@ -424,6 +425,10 @@ never polls the camera, microphone or motors in the background.
 - **Day review**: a weekday-morning Claude routine writes a prioritised review of the owner's meetings and email
   to a private dataset; the droid reads it with `day_review` when asked about the day.
 - **Startup app**: on start it registers itself as the robot's startup app.
+- **Morning wake-up**: when the app stops for the night it leaves a small detached process that starts the droid
+  again at the wake time (weekdays and weekends set separately, UK time by default; default 07:30 and 09:30) unless
+  another app is running. The droid opens with good morning and, on weekdays, the top of the day review. Set the
+  times on the control page or by voice (`wake_schedule`); they are stored in `<instance>/droid/wake.json`.
 - **Updates**: the control page's "Check for update now" installs the latest revision of the Space through a
   detached helper that stops the app, installs, restarts it and waits for the new version's health beacon; if
   none arrives within five minutes it reinstalls the previous revision.

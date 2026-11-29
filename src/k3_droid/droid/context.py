@@ -4,6 +4,7 @@ import time
 from pathlib import Path
 from datetime import datetime
 
+from k3_droid.droid.wake import take_morning_flag
 from k3_droid.droid.identity import Identity, load_identity, droid_data_dir, format_identity_for_prompt
 from k3_droid.droid.embeddings import TextEmbedder
 from k3_droid.droid.memory_store import MEMORY_DB_FILENAME, MemoryStore
@@ -53,6 +54,12 @@ def build_droid_context(instance_path: str | Path | None) -> str:
 def build_droid_greeting(instance_path: str | Path | None) -> str:
     """Return the prompt that opens each droid session."""
     identity = load_identity(instance_path)
+    if take_morning_flag(droid_data_dir(instance_path)):
+        return (
+            f"[SYSTEM EVENT] Morning wake-up: you started by yourself at the scheduled time. Wish {identity.owner_name} "
+            "a good morning in one short, in-character line. On a weekday, then call day_review and mention only the "
+            "first one or two priorities; if there is no review, just say what day it is."
+        )
     return (
         f"[SYSTEM EVENT] You just powered up. Greet {identity.owner_name} in one short, "
         "in-character line with a system status, and vary the wording each time. If a recent session is relevant, "
