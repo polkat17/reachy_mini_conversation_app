@@ -118,6 +118,10 @@ def register_droid_routes(app: FastAPI, runtime: DroidRuntime) -> None:
             raise HTTPException(status_code=404, detail="direction must be left, right or home")
         return _require_ok(turn_base(runtime.deps.movement_manager, angles[direction]))
 
+    @app.get("/droid/api/version")
+    def _version() -> dict[str, Any]:
+        return runtime.version_info()
+
     @app.post("/droid/api/update-now")
     def _update_now() -> dict[str, Any]:
         return {"status": runtime.check_for_update()}

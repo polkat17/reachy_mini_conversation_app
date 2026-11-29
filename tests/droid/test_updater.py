@@ -208,3 +208,36 @@ def test_before_start_reports_each_outcome(tmp_path: Path, fast_helper: list[str
     helper_mod.run_update(_args(tmp_path, "0"), daemon, before_start=outcomes.append)  # type: ignore[arg-type]
 
     assert outcomes == ["updated", "rolled_back"]
+
+
+def test_version_status_counts_newer_versions(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The installed version is found in the Space's history; everything above it is newer."""
+    from datetime import datetime, timezone
+
+    def commit(sha: str, title: str, day: int) -> object:
+        return type(
+            "Commit",
+            (),
+            {"commit_id": sha, "title": title, "created_at": datetime(2026, 11, day, tzinfo=timezone.utc)},
+        )()
+
+    history = [
+        commit("c3", "Morning wake-up", 29),
+        commit("c2", "Emotions while speaking", 20),
+        commit("c1", "Slim", 10),
+    ]
+
+    class _Api:
+        def __init__(self, token: object = None) -> None:
+            pass
+
+        def list_repo_commits(self, space: str, repo_type: str) -> list[object]:
+            return history
+
+    monkeypatch.setattr(updater_mod, "HfApi", _Api)
+
+    old = updater_mod.version_status("owner/space", "c1")
+    assert old.latest == "c3" and old.newer == ["Morning wake-up", "Emotions while speaking"]
+    assert old.installed_at is not None and old.installed_at.day == 10
+    assert updater_mod.version_status("owner/space", "c3").newer == []
+    assert updater_mod.version_status("owner/space", "").newer is None

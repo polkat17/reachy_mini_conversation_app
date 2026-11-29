@@ -21,6 +21,7 @@ from k3_droid.app_lifecycle import power_up_quietly
 from k3_droid.droid.context import open_memory
 from k3_droid.droid.journal import CHECKPOINT_TURNS, SessionJournal, summarize_session
 from k3_droid.droid.updater import (
+    version_status,
     latest_revision,
     load_update_state,
     save_update_state,
@@ -235,6 +236,26 @@ class DroidRuntime:
         except DaemonApiError as e:
             logger.error("Could not restart the app: %s", e)
 
+    def version_info(self) -> dict[str, Any]:
+        """Report the installed version, the newest one in the update Space, and what changed in between."""
+        space = self.settings.update_space
+        if not space:
+            return {"error": "updates are not set up (DROID_UPDATE_SPACE)"}
+        app_name = self.app_name or current_app_name(self.deps.reachy_mini) or "k3_droid"
+        installed = installed_revision(app_name, space) or load_update_state(self.data_dir).installed_revision
+        status = version_status(space, installed, config.HF_TOKEN)
+        info: dict[str, Any] = {"installed_version": _describe_version(installed, status.installed_at)}
+        if status.error:
+            info["error"] = f"could not read the update Space ({status.error})"
+            return info
+        info["latest_version"] = _describe_version(status.latest, status.latest_at)
+        info["up_to_date"] = status.latest == installed
+        if status.newer is not None:
+            info["newer_versions"] = len(status.newer)
+            if status.newer:
+                info["whats_new"] = status.newer[:5]
+        return info
+
     def check_for_update(self) -> str:
         """Install the update Space's latest revision if it differs from the installed one; returns what happened."""
         space = self.settings.update_space
@@ -265,3 +286,10 @@ class DroidRuntime:
             }
         )
         return f"Installing {latest[:8]}; the droid restarts in a moment."
+
+
+def _describe_version(revision: str, published_at: datetime | None) -> str:
+    """Return "29 Nov 2026 (ab145e50)" for speech and the control page."""
+    if not revision:
+        return "unknown"
+    return f"{published_at:%d %b %Y} ({revision[:8]})" if published_at else revision[:8]

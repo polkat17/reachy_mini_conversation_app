@@ -73,6 +73,7 @@
     <h2>Software</h2>
     <p>Installs the latest version from the Hugging Face Space. The new version must report healthy within five
       minutes, or the previous one is reinstalled.</p>
+    <button class="secondary" id="check-version">Check version</button>
     <button class="secondary" data-post="/droid/api/update-now"
       data-confirm="Check for an update now? If one exists the droid restarts to install it.">Check for update now</button>
   </section>
@@ -153,6 +154,24 @@
       refreshMemories();
     } catch (error) {
       show(error.message);
+    }
+  });
+
+  document.getElementById("check-version").addEventListener("click", async () => {
+    show("Checking…");
+    try {
+      const info = await (await fetch("/droid/api/version")).json();
+      if (info.error) {
+        show(`Installed: ${info.installed_version}. ${info.error}`);
+      } else if (info.up_to_date) {
+        show(`Up to date: ${info.installed_version}.`);
+      } else {
+        const count = info.newer_versions === undefined ? "A newer version" : `${info.newer_versions} newer version(s)`;
+        const news = info.whats_new ? ` What's new: ${info.whats_new.join("; ")}.` : "";
+        show(`Installed: ${info.installed_version}. ${count} available, latest ${info.latest_version}.${news}`);
+      }
+    } catch (error) {
+      show(`Cannot check the version: ${error.message}`);
     }
   });
 

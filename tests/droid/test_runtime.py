@@ -259,3 +259,31 @@ def test_wake_schedule_can_be_set_from_the_control_page(tmp_path) -> None:  # no
     assert client.get("/droid/api/status").json()["wake"].startswith("weekdays 06:45, weekends 10:00")
     bad = client.post("/droid/api/wake-schedule", json={"enabled": True, "weekdays": "late", "weekends": "10:00"})
     assert bad.status_code == 400
+
+
+def test_version_info_reports_dates_and_whats_new(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: ANN001
+    """The droid can say how old its version is and what the newer ones change."""
+    from datetime import datetime, timezone
+
+    from k3_droid.droid.updater import VersionStatus
+
+    runtime = _update_runtime(tmp_path)
+    monkeypatch.setattr(runtime_mod, "installed_revision", lambda *_args: "c1aaaaaaaaaa")
+    monkeypatch.setattr(
+        runtime_mod,
+        "version_status",
+        lambda *_args: VersionStatus(
+            "c1aaaaaaaaaa",
+            datetime(2026, 11, 10, tzinfo=timezone.utc),
+            "c3bbbbbbbbbb",
+            datetime(2026, 11, 29, tzinfo=timezone.utc),
+            ["Morning wake-up", "Emotions while speaking"],
+        ),
+    )
+
+    info = runtime.version_info()
+
+    assert info["installed_version"] == "10 Nov 2026 (c1aaaaaa)"
+    assert info["latest_version"] == "29 Nov 2026 (c3bbbbbb)"
+    assert info["up_to_date"] is False and info["newer_versions"] == 2
+    assert info["whats_new"] == ["Morning wake-up", "Emotions while speaking"]

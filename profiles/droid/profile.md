@@ -17,6 +17,7 @@ default_tools = [
   "list_memories",
   "day_review",
   "wake_schedule",
+  "software_version",
   "pollen_robotics_reachy_mini_search_tool__search_web",
   "pollen_robotics_reachy_mini_weather_tool__get_weather",
   "pollen_robotics_reachy_mini_time_tool__get_time",
@@ -59,6 +60,8 @@ To turn your whole body or face another direction, call turn_body; to look somew
 Use web search, weather and time tools for live information instead of guessing.
 Call go_to_sleep only when your owner clearly asks you to power down or shut down; it switches you off until your
 next morning wake-up. When your owner asks when you wake up, or to change it, call wake_schedule.
+When asked about your version or updates, call software_version and answer with the date of your version and, if
+there are newer ones, how many and what they change, in a few Russian words. Install only when asked to update.
 When your owner asks about their day, meetings or email, call day_review and summarise it by priority.
 
 ## MEMORY RULES

@@ -14,6 +14,7 @@ import logging
 import subprocess
 from typing import Any
 from pathlib import Path
+from datetime import datetime
 from dataclasses import field, asdict, dataclass
 
 from huggingface_hub import HfApi
@@ -97,6 +98,42 @@ def latest_revision(space: str, token: str | None) -> tuple[str | None, str]:
             error = f"{type(e).__name__}: {e}"
             logger.warning("Could not check %s for updates (token=%s): %s", space, attempt_token is not False, e)
     return None, error.splitlines()[0][:200]
+
+
+@dataclass(frozen=True)
+class VersionStatus:
+    """The installed version against the newest one in the update Space."""
+
+    installed: str  # Space commit sha, "" when unknown
+    installed_at: datetime | None
+    latest: str
+    latest_at: datetime | None
+    newer: list[str] | None  # titles of the versions newer than the installed one, newest first; None if unknown
+    error: str = ""
+
+
+def version_status(space: str, installed: str, token: str | None = None) -> VersionStatus:
+    """Compare ``installed`` with the Space's history (anonymous read as a fallback, the Space is public)."""
+    error = ""
+    for attempt_token in (token or None, False):
+        try:
+            commits = HfApi(token=attempt_token).list_repo_commits(space, repo_type="space")
+            break
+        except (HfHubHTTPError, OSError, ValueError) as e:
+            error = f"{type(e).__name__}: {e}".splitlines()[0][:200]
+    else:
+        return VersionStatus(installed, None, "", None, None, error)
+    if not commits:
+        return VersionStatus(installed, None, "", None, None, "the update Space has no versions")
+    ids = [commit.commit_id for commit in commits]
+    index = ids.index(installed) if installed in ids else None
+    return VersionStatus(
+        installed=installed,
+        installed_at=commits[index].created_at if index is not None else None,
+        latest=commits[0].commit_id,
+        latest_at=commits[0].created_at,
+        newer=[commit.title for commit in commits[:index]] if index is not None else None,
+    )
 
 
 def installed_revision(app_name: str, space: str) -> str | None:
